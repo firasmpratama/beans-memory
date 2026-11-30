@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Documentation
+
+- Add an architecture diagram, a terminal demo GIF, and a test results section.
+- Document Linux and Windows CI coverage.
+
 ## [0.1.8] - 2026-11-30
 
 ### Fixed

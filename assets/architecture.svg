@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="600" viewBox="0 0 980 600" role="img" aria-labelledby="title desc">
+  <title id="title">beans-memory architecture</title>
+  <desc id="desc">Agent surfaces connect to the Bun core, which reads and writes one local SQLite file with FTS5 search.</desc>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#B98A4E"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="978" height="598" rx="26" fill="#FDF7EA" stroke="#E8D7B8" stroke-width="2"/>
+
+  <g font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="40" y="62" font-size="25" font-weight="700" fill="#5F3A1A">beans-memory architecture</text>
+    <text x="40" y="88" font-size="14" fill="#8B6B4A">One local SQLite file, shared by every agent surface</text>
+
+    <text x="40" y="128" font-size="11" font-weight="700" fill="#A08055" letter-spacing="1.2">AGENT SURFACES</text>
+    <text x="380" y="128" font-size="11" font-weight="700" fill="#A08055" letter-spacing="1.2">CORE (BUN)</text>
+    <text x="720" y="128" font-size="11" font-weight="700" fill="#A08055" letter-spacing="1.2">SQLITE FILE</text>
+
+    <!-- Left: agent surfaces -->
+    <g>
+      <rect x="40" y="146" width="260" height="92" rx="14" fill="#FFFFFF" stroke="#E5D3B3"/>
+      <circle cx="62" cy="172" r="5" fill="#7E9B5C"/>
+      <text x="78" y="177" font-size="15" font-weight="700" fill="#5F3A1A">OpenCode plugin</text>
+      <text x="60" y="200" font-size="12" fill="#7A5C3E">in-process hooks and memory_* tools</text>
+      <text x="60" y="222" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#A08055">src/plugin.ts</text>
+
+      <rect x="40" y="254" width="260" height="92" rx="14" fill="#FFFFFF" stroke="#E5D3B3"/>
+      <circle cx="62" cy="280" r="5" fill="#7E9B5C"/>
+      <text x="78" y="285" font-size="15" font-weight="700" fill="#5F3A1A">MCP server</text>
+      <text x="60" y="308" font-size="12" fill="#7A5C3E">same tools over stdio for any client</text>
+      <text x="60" y="330" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#A08055">src/mcp.ts</text>
+
+      <rect x="40" y="362" width="260" height="92" rx="14" fill="#FFFFFF" stroke="#E5D3B3"/>
+      <circle cx="62" cy="388" r="5" fill="#7E9B5C"/>
+      <text x="78" y="393" font-size="15" font-weight="700" fill="#5F3A1A">CLI and skill</text>
+      <text x="60" y="416" font-size="12" fill="#7A5C3E">notes and search from a shell</text>
+      <text x="60" y="438" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#A08055">src/cli.ts</text>
+    </g>
+
+    <!-- Arrows: surfaces to core -->
+    <line x1="300" y1="192" x2="372" y2="192" stroke="#B98A4E" stroke-width="2" marker-end="url(#arrow)"/>
+    <line x1="300" y1="300" x2="372" y2="300" stroke="#B98A4E" stroke-width="2" marker-end="url(#arrow)"/>
+    <line x1="300" y1="408" x2="372" y2="408" stroke="#B98A4E" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- Center: core -->
+    <rect x="380" y="146" width="260" height="308" rx="16" fill="#FFFBF0" stroke="#E0CDA9"/>
+    <g>
+      <rect x="400" y="166" width="220" height="56" rx="10" fill="#FFFFFF" stroke="#EADFC8"/>
+      <text x="416" y="190" font-size="13" font-weight="700" fill="#5F3A1A">capture and redact</text>
+      <text x="416" y="209" font-size="11" fill="#8B6B4A">prompts, files, secret patterns</text>
+
+      <rect x="400" y="236" width="220" height="56" rx="10" fill="#FFFFFF" stroke="#EADFC8"/>
+      <text x="416" y="260" font-size="13" font-weight="700" fill="#5F3A1A">repo queries</text>
+      <text x="416" y="279" font-size="11" fill="#8B6B4A">sessions, prompts, notes</text>
+
+      <rect x="400" y="306" width="220" height="56" rx="10" fill="#FFFFFF" stroke="#EADFC8"/>
+      <text x="416" y="330" font-size="13" font-weight="700" fill="#5F3A1A">search</text>
+      <text x="416" y="349" font-size="11" fill="#8B6B4A">FTS5, AND then OR, BM25 rank</text>
+
+      <rect x="400" y="376" width="220" height="56" rx="10" fill="#FFFFFF" stroke="#EADFC8"/>
+      <text x="416" y="400" font-size="13" font-weight="700" fill="#5F3A1A">migrations</text>
+      <text x="416" y="419" font-size="11" fill="#8B6B4A">schema upgrades on open</text>
+    </g>
+
+    <!-- Arrow: core to storage -->
+    <text x="650" y="278" font-size="10.5" fill="#A08055" text-anchor="middle">read / write</text>
+    <line x1="640" y1="300" x2="712" y2="300" stroke="#B98A4E" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- Right: storage -->
+    <rect x="720" y="146" width="220" height="308" rx="16" fill="#FFFFFF" stroke="#E0CDA9"/>
+    <text x="744" y="178" font-size="14" font-weight="700" fill="#5F3A1A">memory.db</text>
+    <line x1="744" y1="194" x2="916" y2="194" stroke="#EADFC8" stroke-width="1.5"/>
+
+    <g font-size="13" fill="#6B4E33">
+      <circle cx="750" cy="222" r="3.5" fill="#C98F41"/>
+      <text x="764" y="227">observations</text>
+      <circle cx="750" cy="258" r="3.5" fill="#C98F41"/>
+      <text x="764" y="263">prompts</text>
+      <circle cx="750" cy="294" r="3.5" fill="#C98F41"/>
+      <text x="764" y="299">sessions</text>
+      <circle cx="750" cy="330" r="3.5" fill="#C98F41"/>
+      <text x="764" y="335">FTS5 index</text>
+    </g>
+
+    <text x="744" y="382" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#A08055">~/.local/share/</text>
+    <text x="744" y="400" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#A08055">beans-memory/memory.db</text>
+
+    <!-- Bottom note -->
+    <rect x="40" y="500" width="900" height="64" rx="14" fill="#F4E8D2"/>
+    <text x="62" y="527" font-size="13" font-weight="600" fill="#5F3A1A">Local only: no daemon, no cloud, no account.</text>
+    <text x="62" y="546" font-size="12" fill="#8B6B4A">If the database breaks, the plugin fails open and the agent keeps working.</text>
+  </g>
+</svg>

@@ -23,6 +23,10 @@
 
 Agent bisa menyimpan catatan saat bekerja, mencarinya lagi nanti, dan menerima index kecil di awal setiap sesi.
 
+<p align="center">
+  <img src="assets/demo.gif" alt="Demo terminal: simpan catatan, cari, lalu tampilkan statistik memori" width="820">
+</p>
+
 ## Install
 
 Butuh Bun 1.2+ (https://bun.sh). macOS, Linux, dan Windows didukung.
@@ -48,13 +52,9 @@ Config yang sudah ada tidak pernah ditimpa sembarangan. Kalau config target suda
 
 ## Cara kerja
 
-```
-OpenCode (runtime Bun)
-├── plugin  src/plugin.ts   hook + tool memory_*, jalan di dalam proses
-├── MCP     src/mcp.ts      tool yang sama lewat stdio, untuk klien lain
-└── SQLite  ~/.local/share/beans-memory/memory.db
-              observations + FTS5 + prompts + sessions
-```
+<p align="center">
+  <img src="assets/architecture.svg" alt="Arsitektur: plugin OpenCode, server MCP, dan CLI berbagi satu core Bun yang membaca dan menulis file SQLite lokal dengan pencarian FTS5" width="820">
+</p>
 
 - **Plugin** mencatat prompt user, mencatat file yang disentuh tool edit/write, dan menyuntik 8 judul catatan terbaru sekali per sesi.
 - **Tool** membuat agent bisa menulis dan mencari catatan permanen. Ringkasan ditulis oleh agent sendiri, jadi tidak ada panggilan model tambahan dan tidak ada worker latar.
@@ -74,7 +74,7 @@ OpenCode (runtime Bun)
 ### Status platform
 
 - macOS: sudah dites lokal.
-- Linux: path POSIX didukung, tapi belum ada CI matrix.
+- Linux: sudah dites di CI GitHub Actions (`ubuntu-latest`).
 - Windows: sudah dites di CI GitHub Actions (`windows-latest`), belum di mesin Windows fisik.
 
 Kalau Windows atau Linux bermasalah, buka issue: https://github.com/firasmpratama/beans-memory/issues. Kalau bisa memperbaiki, kirim pull request (merge request): https://github.com/firasmpratama/beans-memory/pulls.
@@ -369,6 +369,18 @@ bun src/migrate-legacy-db.ts --from /lama/memory.db
 - Satu pengguna, satu mesin. Tanpa sinkronisasi.
 - SQLite diakses oleh proses plugin dan proses MCP. Mode WAL plus busy timeout 5 detik menangani itu; penulisan konkuren berat bukan target desain.
 
+## Hasil test
+
+Setiap push dan pull request menjalankan typecheck dan test di Linux dan Windows.
+
+| Pemeriksaan | Perintah | Cakupan |
+|-------------|----------|---------|
+| Typecheck | `bun run typecheck` | semua file di `src/` |
+| Test | `bun test` | 72 test di 13 file (v0.1.8) |
+| Matrix platform | GitHub Actions | `ubuntu-latest`, `windows-latest` |
+
+Status: [workflow test](https://github.com/firasmpratama/beans-memory/actions/workflows/test.yml). Jumlahnya bertambah saat ada test baru; jalankan `bun test` untuk angka terkini.
+
 ## Development
 
 Install dependency dev sekali, lalu pakai script:
@@ -389,6 +401,9 @@ Lihat [CONTRIBUTING.md](CONTRIBUTING.md) untuk setup dan aturan review, serta [C
 ## Struktur
 
 ```
+assets/architecture.svg     diagram arsitektur untuk README
+assets/demo.tape            skrip VHS untuk merekam assets/demo.gif
+assets/demo.gif             demo terminal
 src/db.ts                   skema, FTS5, migrasi
 src/repo.ts                 query: sesi, prompt, observasi, pencarian
 src/plugin.ts               plugin OpenCode: hook dan tool

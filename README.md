@@ -23,6 +23,10 @@
 
 The agent can save notes while it works, search them later, and gets a small index injected at the start of each session.
 
+<p align="center">
+  <img src="assets/demo.gif" alt="Terminal demo: save a note, search it, then show memory stats" width="820">
+</p>
+
 ## Install
 
 Requires Bun 1.2+ (https://bun.sh). macOS, Linux, and Windows are supported.
@@ -48,13 +52,9 @@ Existing configs are never replaced blindly. If a target config already defines 
 
 ## How it works
 
-```
-OpenCode (Bun runtime)
-├── plugin  src/plugin.ts   hooks + memory_* tools, runs in-process
-├── MCP     src/mcp.ts      same tools over stdio, for other clients
-└── SQLite  ~/.local/share/beans-memory/memory.db
-              observations + FTS5 + prompts + sessions
-```
+<p align="center">
+  <img src="assets/architecture.svg" alt="Architecture: OpenCode plugin, MCP server, and CLI share one Bun core that reads and writes a local SQLite file with FTS5 search" width="820">
+</p>
 
 - **Plugin** captures user prompts, records files touched by edit/write tools, and injects the 8 most recent note titles once per session.
 - **Tools** let the agent write and search durable notes. Summaries are written by the agent itself, so no extra model call and no background worker.
@@ -74,7 +74,7 @@ OpenCode (Bun runtime)
 ### Platform status
 
 - macOS: tested locally.
-- Linux: POSIX paths are supported, but there is no CI matrix yet.
+- Linux: tested in CI on GitHub Actions (`ubuntu-latest`).
 - Windows: tested in CI on GitHub Actions (`windows-latest`), not yet on a physical Windows machine.
 
 If Windows or Linux breaks, open an issue: https://github.com/firasmpratama/beans-memory/issues. If you can fix it, send a pull request (merge request): https://github.com/firasmpratama/beans-memory/pulls.
@@ -369,6 +369,18 @@ bun src/migrate-legacy-db.ts --from /old/memory.db
 - Single user, single machine. No sync.
 - SQLite is accessed by the plugin process and the MCP process. WAL mode plus a 5 second busy timeout handles that; heavy concurrent writes are not a design goal.
 
+## Test results
+
+Every push and pull request runs typecheck and tests on Linux and Windows.
+
+| Check | Command | Coverage |
+|-------|---------|----------|
+| Typecheck | `bun run typecheck` | every file in `src/` |
+| Tests | `bun test` | 72 tests across 13 files (v0.1.8) |
+| Platform matrix | GitHub Actions | `ubuntu-latest`, `windows-latest` |
+
+Status: [test workflow](https://github.com/firasmpratama/beans-memory/actions/workflows/test.yml). The count grows with new tests; run `bun test` for the current number.
+
 ## Development
 
 Install the dev dependencies once, then use the scripts:
@@ -389,6 +401,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and review rules, and [CHANGELO
 ## Layout
 
 ```
+assets/architecture.svg     architecture diagram used by the README
+assets/demo.tape            VHS script that records assets/demo.gif
+assets/demo.gif             terminal demo
 src/db.ts                   schema, FTS5, migrations
 src/repo.ts                 queries: sessions, prompts, observations, search
 src/plugin.ts               OpenCode plugin: hooks and tools
