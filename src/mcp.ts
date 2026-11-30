@@ -234,3 +234,4 @@ function shutdown(): void {
 
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
+rl.on("close", shutdown);

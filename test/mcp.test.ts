@@ -137,8 +137,10 @@ describe("MCP stdio server", () => {
       expect(search.result?.content?.[0]?.text).toContain("MCP durable note");
       expect(search.result?.content?.[0]?.text).toContain("constellation");
     } finally {
-      child.kill("SIGTERM");
+      child.stdin.end();
+      const killTimeout = setTimeout(() => child.kill(), 5000);
       exit = (await exitPromise) as unknown[];
+      clearTimeout(killTimeout);
       lines.close();
       rmSync(directory, { recursive: true, force: true });
     }
