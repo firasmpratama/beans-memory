@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-11-30
+
+### Fixed
+
+- Close the legacy database when the migration copy fails, avoiding a leaked file handle on Windows.
+- Shut down the MCP server when stdin closes instead of waiting for a process signal.
+- Ship `SECURITY.md` in the npm package.
+
+### Tests
+
+- Run typecheck and tests on Linux and Windows in CI.
+- Fix path, home directory, and process shutdown assumptions that failed on Windows.
+
+### Documentation
+
+- Add the test workflow badge.
+- Note that Windows is covered by CI.
+
 ## [0.1.7] - 2026-11-30
 
 ### Added
