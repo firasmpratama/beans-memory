@@ -3,7 +3,9 @@
 </p>
 
 <p align="center">
-  Memory lokal dan permanen untuk coding agent. Satu file SQLite. Tanpa daemon, tanpa cloud, tanpa akun.
+  Coding agent kamu lupa setiap keputusan begitu sesi selesai.<br>
+  beans-memory memberinya buku catatan lokal yang bisa dicari lagi nanti.<br>
+  SQLite + FTS5. Satu file. Tanpa daemon, tanpa cloud, tanpa API key.
 </p>
 
 <p align="center">
@@ -27,28 +29,44 @@ Agent bisa menyimpan catatan saat bekerja, mencarinya lagi nanti, dan menerima i
   <img src="assets/demo.gif" alt="Demo terminal: simpan catatan, cari, lalu tampilkan statistik memori" width="820">
 </p>
 
+**Ingat keputusannya, bukan seluruh transkrip.**
+
+```
+sesi 1   memory_note    "pakai provenance publish untuk rilis"  -> #12
+sesi 2   memory_search  "publish"                               -> #12 ketemu
+```
+
+Agent menulis ringkasannya sendiri, jadi memori tidak menambah panggilan model. Pencarian memakai SQLite FTS5 dan BM25: tanpa embedding, tanpa API key. Semua tersimpan di satu file SQLite, tanpa daemon dan tanpa telemetri.
+
 ## Install
 
-Butuh Bun 1.2+ (https://bun.sh). macOS, Linux, dan Windows didukung.
+Butuh [Bun 1.2+](https://bun.sh). macOS, Linux, dan Windows didukung.
 
-Dari npm:
+OpenCode, dua perintah:
 
 ```bash
 bun add -g beans-memory
 beans-memory install
 ```
 
-`install` menulis loader plugin OpenCode, menyalin skill bersama untuk OpenCode dan Claude Code, lalu mengonfigurasi MCP untuk klien yang terdeteksi: Codex, Gemini CLI, dan Hermes. Restart OpenCode setelah instalasi pertama.
+Restart OpenCode setelah instalasi pertama.
 
-Pilih target secara eksplisit kalau perlu:
+<details>
+<summary>Claude Code, Codex, Gemini CLI, Hermes, atau target manual</summary>
+
+`install` menyalin skill bersama untuk OpenCode dan Claude Code, lalu mengonfigurasi MCP untuk klien yang terdeteksi: Codex, Gemini CLI, dan Hermes. Pilih target secara eksplisit kalau perlu:
 
 ```bash
-beans-memory install --opencode --claude --codex --gemini --hermes
+beans-memory install --claude --codex --gemini --hermes
 beans-memory install --all
 beans-memory install --dry-run
 ```
 
-Config yang sudah ada tidak pernah ditimpa sembarangan. Kalau config target sudah mendefinisikan `beans-memory` tanpa blok terkelola, installer membiarkannya dan menampilkan snippet untuk ditempel manual. Untuk menjalankan dari source, lihat Mulai cepat dari source di bawah.
+Config yang sudah ada tidak pernah ditimpa sembarangan. Kalau config target sudah mendefinisikan `beans-memory` tanpa blok terkelola, installer membiarkannya dan menampilkan snippet untuk ditempel manual.
+
+</details>
+
+Untuk menjalankan dari source, lihat [Mulai cepat dari source](#mulai-cepat-dari-source).
 
 ## Cara kerja
 

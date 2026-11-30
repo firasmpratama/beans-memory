@@ -3,7 +3,9 @@
 </p>
 
 <p align="center">
-  Local, persistent memory for coding agents. One SQLite file. No daemon, no cloud, no account.
+  Your coding agent forgets every decision when the session ends.<br>
+  beans-memory gives it a local notebook it can search next time.<br>
+  SQLite + FTS5. One file. No daemon, no cloud, no API key.
 </p>
 
 <p align="center">
@@ -27,28 +29,44 @@ The agent can save notes while it works, search them later, and gets a small ind
   <img src="assets/demo.gif" alt="Terminal demo: save a note, search it, then show memory stats" width="820">
 </p>
 
+**Remember the decision, not the transcript.**
+
+```
+session 1   memory_note    "use provenance publish for releases"  -> #12
+session 2   memory_search  "publish"                              -> #12 hit
+```
+
+The agent writes the summary itself, so memory costs no extra model calls. Search uses SQLite FTS5 and BM25: no embeddings, no API key. Everything lives in one SQLite file, with no daemon and no telemetry.
+
 ## Install
 
-Requires Bun 1.2+ (https://bun.sh). macOS, Linux, and Windows are supported.
+Requires [Bun 1.2+](https://bun.sh). macOS, Linux, and Windows are supported.
 
-From npm:
+OpenCode, two commands:
 
 ```bash
 bun add -g beans-memory
 beans-memory install
 ```
 
-`install` writes the OpenCode plugin loader, copies the shared skill for OpenCode and Claude Code, and configures MCP for the clients it detects: Codex, Gemini CLI, and Hermes. Restart OpenCode after the first install.
+Restart OpenCode after the first install.
 
-Pick targets explicitly when needed:
+<details>
+<summary>Claude Code, Codex, Gemini CLI, Hermes, or manual targets</summary>
+
+`install` copies the shared skill for OpenCode and Claude Code, and configures MCP for the clients it detects: Codex, Gemini CLI, and Hermes. Pick targets explicitly when needed:
 
 ```bash
-beans-memory install --opencode --claude --codex --gemini --hermes
+beans-memory install --claude --codex --gemini --hermes
 beans-memory install --all
 beans-memory install --dry-run
 ```
 
-Existing configs are never replaced blindly. If a target config already defines `beans-memory` without the managed block, the installer leaves it untouched and prints the snippet to add by hand. To run from source instead, see Quick start from source below.
+Existing configs are never replaced blindly. If a target config already defines `beans-memory` without the managed block, the installer leaves it untouched and prints the snippet to add by hand.
+
+</details>
+
+To run from source instead, see [Quick start from source](#quick-start-from-source).
 
 ## How it works
 

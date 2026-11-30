@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Documentation
 
+- Rewrite the README opening around the problem, add a save-and-recall example, and collapse secondary install targets.
 - Add an architecture diagram, a terminal demo GIF, and a test results section.
 - Document Linux and Windows CI coverage.
 
