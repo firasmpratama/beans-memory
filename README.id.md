@@ -75,7 +75,7 @@ OpenCode (runtime Bun)
 
 - macOS: sudah dites lokal.
 - Linux: path POSIX didukung, tapi belum ada CI matrix.
-- Windows: sudah diimplementasikan, tapi belum dites di mesin Windows sungguhan.
+- Windows: sudah dites di CI GitHub Actions (`windows-latest`), belum di mesin Windows fisik.
 
 Kalau Windows atau Linux bermasalah, buka issue: https://github.com/firasmpratama/beans-memory/issues. Kalau bisa memperbaiki, kirim pull request (merge request): https://github.com/firasmpratama/beans-memory/pulls.
 
