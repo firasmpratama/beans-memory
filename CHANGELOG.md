@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-11-30
+
+### Added
+
+- Publish npm releases from GitHub Actions with provenance attestations.
+
+### Documentation
+
+- Add contributing guide, code of conduct, issue templates, and pull request template.
+- Add package author metadata.
+
 ## [0.1.6] - 2026-11-28
 
 ### Security
