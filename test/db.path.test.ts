@@ -23,19 +23,7 @@ afterEach(() => {
   }
 });
 
-function removeTempDirectory(path: string): void {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      rmSync(path, { recursive: true, force: true });
-      return;
-    } catch (error) {
-      if (attempt >= 10) throw error;
-      Bun.sleepSync(200);
-    }
-  }
-}
-
-afterAll(() => removeTempDirectory(directory));
+afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 describe("resolveDbPath", () => {
   test("honors MEMORY_DB and creates the parent directory", () => {

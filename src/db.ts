@@ -14,12 +14,18 @@ export function resolveDbPath(_directory: string = process.cwd(), home: string =
   const current = join(folder, "memory.db");
   const legacy = join(home, ".local", "share", "agent-memory", "memory.db");
   if (!existsSync(current) && existsSync(legacy)) {
+    let old: Database | undefined;
     try {
-      const old = new Database(legacy, { readonly: true });
+      old = new Database(legacy, { readonly: true });
       old.run("VACUUM INTO ?", [current]);
-      old.close();
     } catch {
       // leave the legacy database untouched if the copy fails
+    } finally {
+      try {
+        old?.close();
+      } catch {
+        // ignore a close failure on an unreadable database
+      }
     }
   }
   return current;
