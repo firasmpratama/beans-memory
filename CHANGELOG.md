@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-11-30
+
 ### Documentation
 
 - Rewrite the README opening around the problem, add a save-and-recall example, and collapse secondary install targets.
