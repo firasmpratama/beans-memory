@@ -23,7 +23,9 @@ afterEach(() => {
   }
 });
 
-afterAll(() => rmSync(directory, { recursive: true, force: true }));
+afterAll(() =>
+  rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+);
 
 describe("resolveDbPath", () => {
   test("honors MEMORY_DB and creates the parent directory", () => {

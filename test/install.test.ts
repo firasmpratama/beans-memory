@@ -30,7 +30,7 @@ describe("install", () => {
     const loader = join(home, ".config", "opencode", "plugins", "beans-memory", "index.ts");
     const first = readFileSync(loader, "utf8");
 
-    expect(first).toContain(join(packageRoot, "src", "plugin.ts"));
+    expect(first).toContain(JSON.stringify(join(packageRoot, "src", "plugin.ts")));
     expect(first).toContain("async setup()");
     expect(first).toContain("noop");
     expect(existsSync(join(home, ".claude", "skills", "beans-memory", "SKILL.md"))).toBe(true);
@@ -48,7 +48,9 @@ describe("install", () => {
     install({ home, targets: ["opencode"], bunPath });
 
     const loader = join(home, ".config", "opencode", "plugins", "beans-memory", "index.ts");
-    expect(readFileSync(loader, "utf8")).toContain(join(packageRoot, "src", "plugin.ts"));
+    expect(readFileSync(loader, "utf8")).toContain(
+      JSON.stringify(join(packageRoot, "src", "plugin.ts")),
+    );
   });
 
   test("updates a managed loader written with Windows path separators", () => {
@@ -263,7 +265,12 @@ describe("install command", () => {
 
     const result = Bun.spawnSync({
       cmd: [process.execPath, cli, "install", "--opencode"],
-      env: { ...process.env, HOME: home, MEMORY_DB: join(blocked, "memory.db") },
+      env: {
+        ...process.env,
+        HOME: home,
+        USERPROFILE: home,
+        MEMORY_DB: join(blocked, "memory.db"),
+      },
       stdout: "pipe",
       stderr: "pipe",
     });
