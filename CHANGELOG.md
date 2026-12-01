@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-02
+
+### Changed
+
+- Rank search results by title and file-path matches above body matches.
+- Skip rewriting a session's file list when an edit adds no new path.
+- Declare behavior annotations on every MCP tool so hosts can warn before calls.
+
+### Documentation
+
+- Add the M8ven verified badge.
+- Require relevant file paths in note-writing skill guidance.
+
 ## [0.1.9] - 2026-11-30
 
 ### Documentation
