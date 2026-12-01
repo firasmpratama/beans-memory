@@ -107,6 +107,23 @@ describe("observation query edge cases", () => {
     expect(new Set(rows.map((row) => row.id))).toEqual(new Set([quartz.id, opal.id]));
   });
 
+  test("ranks title matches above body-only matches", () => {
+    const titleMatch = addObservation(db, {
+      project,
+      title: "Provenance publish flow",
+      body: "Release notes.",
+    });
+    const bodyMatch = addObservation(db, {
+      project,
+      title: "Release notes",
+      body: "This body mentions provenance once.",
+    });
+
+    const rows = searchObservations(db, { project, query: "provenance" });
+
+    expect(rows.map((row) => row.id).slice(0, 2)).toEqual([titleMatch.id, bodyMatch.id]);
+  });
+
   test("deduplicates by project, title, and body hash despite metadata changes", () => {
     const first = addObservation(db, {
       project,
@@ -250,6 +267,20 @@ describe("observation query edge cases", () => {
       .query<{ files: string }, [string]>("SELECT files FROM sessions WHERE id = ?")
       .get("ses_bad");
     expect(JSON.parse(stored!.files)).toEqual(["src/a.ts"]);
+  });
+
+  test("does not rewrite session files when nothing changed", () => {
+    ensureSession(db, { id: "ses_noop", project });
+    touchSessionFiles(db, "ses_noop", ["src/a.ts"]);
+    const changes = (): number =>
+      db.query<{ n: number }, []>("SELECT total_changes() AS n").get()!.n;
+
+    const before = changes();
+    touchSessionFiles(db, "ses_noop", ["src/a.ts"]);
+    expect(changes()).toBe(before);
+
+    touchSessionFiles(db, "ses_noop", ["src/b.ts"]);
+    expect(changes()).toBeGreaterThan(before);
   });
 
   test("falls back to default limits for non-finite values", () => {

@@ -65,6 +65,9 @@ export function touchSessionFiles(db: Database, sessionID: string, files: string
     existing = [];
   }
   const merged = [...new Set([...existing, ...files])].slice(-200);
+  const unchanged =
+    merged.length === existing.length && merged.every((file, index) => file === existing[index]);
+  if (unchanged) return;
   db.run("UPDATE sessions SET files = ? WHERE id = ?", [JSON.stringify(merged), sessionID]);
 }
 
@@ -177,7 +180,7 @@ export function searchObservations(
            FROM observations_fts
            JOIN observations o ON o.id = observations_fts.rowid
            WHERE observations_fts MATCH ? AND o.project = ? ${typeFilter}
-           ORDER BY bm25(observations_fts)
+           ORDER BY bm25(observations_fts, 8.0, 1.0, 4.0)
            LIMIT ?`,
         )
         .all(...params);
