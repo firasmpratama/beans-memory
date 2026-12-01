@@ -24,6 +24,12 @@ const TOOLS = [
     name: "memory_search",
     description:
       "Cari catatan memory project ini. Mengembalikan index ringkas (id, tanggal, tipe, judul). Pakai memory_get untuk isi lengkap.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -38,6 +44,12 @@ const TOOLS = [
   {
     name: "memory_get",
     description: "Ambil isi lengkap catatan memory berdasarkan id hasil memory_search.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -51,6 +63,12 @@ const TOOLS = [
     name: "memory_note",
     description:
       "Simpan catatan permanen untuk project ini: keputusan, bugfix, aturan bisnis, atau temuan wiring.",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -70,6 +88,12 @@ const TOOLS = [
   {
     name: "memory_stats",
     description: "Ringkasan isi memory project ini.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
 ];
