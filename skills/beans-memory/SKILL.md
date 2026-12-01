@@ -47,6 +47,8 @@ Available types: `decision`, `bugfix`, `feature`, `refactor`, `security_note`, `
 
 - One note, one fact. Do not write a long summary.
 - Include the reason behind a decision, not only the change.
+- Always pass the files that carry the change with `--files`. A note without paths is hard to reuse.
+- Write the note before the task ends, not only when the user asks for it.
 - Never save tokens, passwords, `.env` contents, or personal data.
 - The project is derived from the working directory name. Use `--project <name>` when notes must be separated.
 - Run `beans-memory stats` to see the note count for this project.
