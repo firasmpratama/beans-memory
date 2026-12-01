@@ -13,7 +13,7 @@ type RpcResponse = {
   result?: {
     protocolVersion?: string;
     serverInfo?: { name: string; version: string };
-    tools?: Array<{ name: string }>;
+    tools?: Array<{ name: string; annotations?: Record<string, boolean> }>;
     content?: Array<{ type: string; text: string }>;
     isError?: boolean;
   };
@@ -106,8 +106,25 @@ describe("MCP stdio server", () => {
       });
 
       const tools = await request(2, "tools/list");
-      expect(tools.result?.tools?.map((tool) => tool.name)).toContain("memory_note");
-      expect(tools.result?.tools?.map((tool) => tool.name)).toContain("memory_search");
+      const toolNames = tools.result?.tools?.map((tool) => tool.name);
+      expect(toolNames).toContain("memory_note");
+      expect(toolNames).toContain("memory_search");
+
+      const readOnly = {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      };
+      for (const name of ["memory_search", "memory_get", "memory_stats"]) {
+        expect(tools.result?.tools?.find((tool) => tool.name === name)?.annotations).toEqual(
+          readOnly,
+        );
+      }
+      expect(tools.result?.tools?.find((tool) => tool.name === "memory_note")?.annotations).toEqual({
+        ...readOnly,
+        readOnlyHint: false,
+      });
 
       child.stdin.write(
         `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`,
@@ -129,6 +146,22 @@ describe("MCP stdio server", () => {
         },
       });
       expect(note.result?.content?.[0]?.text).toMatch(/^Catatan tersimpan sebagai #\d+\.$/);
+      const noteId = Number(note.result?.content?.[0]?.text?.match(/#(\d+)/)?.[1]);
+      expect(Number.isInteger(noteId)).toBe(true);
+
+      const fetched = await request(5, "tools/call", {
+        name: "memory_get",
+        arguments: { ids: [noteId] },
+      });
+      expect(fetched.result?.content?.[0]?.text).toContain("MCP durable note");
+      expect(fetched.result?.content?.[0]?.text).toContain("violet constellation archive");
+
+      const stats = await request(6, "tools/call", {
+        name: "memory_stats",
+        arguments: {},
+      });
+      expect(stats.result?.content?.[0]?.text).toContain("1 catatan");
+      expect(stats.result?.content?.[0]?.text).toContain("mcp-e2e");
 
       const search = await request(4, "tools/call", {
         name: "memory_search",
