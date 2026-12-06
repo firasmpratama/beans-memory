@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +25,37 @@ afterAll(() => {
 });
 
 describe("memory store", () => {
+  test("stats tolerates legacy databases without prompts, sessions, or tasks", () => {
+    const legacy = new Database(join(directory, "legacy.db"), { create: true });
+    legacy.run(
+      `CREATE TABLE observations (
+         id INTEGER PRIMARY KEY AUTOINCREMENT,
+         project TEXT NOT NULL,
+         type TEXT NOT NULL,
+         title TEXT NOT NULL,
+         body TEXT,
+         files TEXT,
+         concepts TEXT,
+         source TEXT,
+         content_hash TEXT,
+         created_at TEXT NOT NULL,
+         created_at_epoch INTEGER NOT NULL
+       )`,
+    );
+    legacy.run(
+      `INSERT INTO observations (project, type, title, body, created_at, created_at_epoch)
+       VALUES ('legacy', 'note', 'old note', 'old body', '2026-01-01T00:00:00.000Z', 1)`,
+    );
+
+    expect(stats(legacy, "legacy")).toMatchObject({
+      observations: 1,
+      prompts: 0,
+      sessions: 0,
+      lastObservation: "2026-01-01T00:00:00.000Z",
+    });
+    legacy.close();
+  });
+
   test("stores an observation and finds it with FTS", () => {
     const result = addObservation(db, {
       project,

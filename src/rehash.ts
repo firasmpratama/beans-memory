@@ -1,12 +1,6 @@
 import type { Database } from "bun:sqlite";
-import { createHash } from "node:crypto";
 import { openDb, resolveDbPath } from "./db";
-
-function hashOf(project: string, title: string, body: string): string {
-  return createHash("sha256")
-    .update(JSON.stringify([project, title, body]))
-    .digest("hex");
-}
+import { observationHash } from "./hash";
 
 export function rehashDatabase(
   db: Database,
@@ -23,7 +17,7 @@ export function rehashDatabase(
 
   db.transaction(() => {
     for (const row of rows) {
-      const next = hashOf(row.project, row.title, row.body);
+      const next = observationHash(row.project, row.title, row.body);
       if (next === row.content_hash) continue;
 
       const clash = db

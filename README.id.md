@@ -24,7 +24,7 @@
   <a href="README.md">English</a> | Bahasa Indonesia
 </p>
 
-Agent bisa menyimpan catatan saat bekerja, mencarinya lagi nanti, dan menerima index kecil di awal setiap sesi.
+Agent bisa menyimpan catatan saat bekerja, mencarinya lagi nanti, dan menerima index kecil di awal setiap sesi. Agent juga bisa memakai task ledger kecil yang status `done`-nya berasal dari exit code command check. OpenCode menangkap prompt lewat plugin; Claude Code, Codex CLI, dan Gemini CLI memakai lifecycle hook.
 
 <p align="center">
   <img src="assets/demo.gif" alt="Demo terminal: simpan catatan, cari, lalu tampilkan statistik memori" width="820">
@@ -55,13 +55,16 @@ Restart OpenCode setelah instalasi pertama.
 <details>
 <summary>Claude Code, Codex, Gemini CLI, Hermes, atau target manual</summary>
 
-`install` menyalin skill bersama untuk OpenCode dan Claude Code, lalu mengonfigurasi MCP untuk klien yang terdeteksi: Codex, Gemini CLI, dan Hermes. Pilih target secara eksplisit kalau perlu:
+`install` menyalin skill bersama untuk OpenCode, Claude Code, Codex, dan Hermes, lalu mengonfigurasi MCP untuk klien yang terdeteksi: Codex, Gemini CLI, dan Hermes. Pilih target secara eksplisit kalau perlu:
 
 ```bash
 beans-memory install --claude --codex --gemini --hermes
 beans-memory install --all
 beans-memory install --dry-run
+beans-memory install --uninstall
 ```
+
+`uninstall` menghapus blok, hook, MCP entry yang ditulis installer, dan loader OpenCode milik beans-memory. MCP Claude didaftarkan lewat command manual yang dicetak installer, jadi jalankan `claude mcp remove beans_memory` setelah uninstall. Skill bersama dan hook pengguna dibiarkan.
 
 Config yang sudah ada tidak pernah ditimpa sembarangan. Kalau config target sudah mendefinisikan `beans-memory` tanpa blok terkelola, installer membiarkannya dan menampilkan snippet untuk ditempel manual.
 
@@ -76,7 +79,9 @@ Untuk menjalankan dari source, lihat [Mulai cepat dari source](#mulai-cepat-dari
 </p>
 
 - **Plugin** mencatat prompt user, mencatat file yang disentuh tool edit/write, dan menyuntik 8 judul catatan terbaru sekali per sesi.
+- **Hook** melakukan hal yang sama untuk Claude Code, Codex CLI, dan Gemini CLI; setiap hook gagal terbuka supaya agent host tetap jalan.
 - **Tool** membuat agent bisa menulis dan mencari catatan permanen. Ringkasan ditulis oleh agent sendiri, jadi tidak ada panggilan model tambahan dan tidak ada worker latar.
+- **Task ledger** menyimpan task dan exit code check di database yang sama; CLI plus tool plugin/MCP yang aman, dengan `force`/`rm` hanya di CLI.
 - **MCP** membuka store yang sama untuk klien MCP mana pun (Claude Desktop, Cursor, skrip).
 - **Pencarian** memakai SQLite FTS5: AND dulu, OR sebagai fallback, diurutkan dengan BM25.
 - Semua gagal terbuka. Kalau database atau plugin rusak, OpenCode tetap jalan tanpa memory.
@@ -189,6 +194,13 @@ Tool yang didaftarkan plugin:
 | `memory_search` | Pencarian full-text, hasil ringkas berisi id |
 | `memory_get` | Isi lengkap berdasarkan id |
 | `memory_stats` | Jumlah catatan dan tanggal catatan terakhir |
+| `memory_task_add` | Tambah task dengan check command atau manual |
+| `memory_task_list` | Lihat task dan statusnya |
+| `memory_task_check` | Jalankan check task pending/failed |
+| `memory_task_report` | Ringkasan selesai/terbuka; jangan klaim selesai kalau masih terbuka |
+| `memory_task_done` | Tutup task manual saja |
+| `memory_projects` | Daftar project dengan jumlah catatan/prompt/sesi/task |
+| `memory_backup` | Buat snapshot SQLite privat; tanpa argumen path |
 
 Alur yang disarankan untuk agent: panggil `memory_note` setelah tugas yang menghasilkan keputusan, bugfix, atau temuan wiring yang tidak jelas dari kode. Cari dulu dengan `memory_search`, lalu ambil hanya baris yang perlu dengan `memory_get`.
 
@@ -218,9 +230,9 @@ Untuk klien yang tidak bisa memuat plugin:
 ```
 
 - Server memakai JSON-RPC lewat stdio, satu pesan per baris.
-- Tool: `memory_search`, `memory_get`, `memory_note`, `memory_stats`.
+- Tool: `memory_search`, `memory_get`, `memory_note`, `memory_stats`, `memory_projects`, `memory_backup`, dan `memory_task_add`, `memory_task_list`, `memory_task_check`, `memory_task_report`, `memory_task_done`.
 - Pemilihan database: `MEMORY_DB`, kalau kosong `~/.local/share/beans-memory/memory.db`.
-- Nama project: `MEMORY_PROJECT`, kalau kosong basename dari working directory proses.
+- Nama project: `MEMORY_PROJECT`, kalau kosong key direktori stabil seperti `api#1a2b3c4d`.
 
 Contoh Claude Desktop:
 
@@ -272,13 +284,54 @@ chmod +x ~/.local/bin/beans-memory
 
 Skill di `skills/beans-memory/SKILL.md` mengajari agent kapan harus menjalankan perintah itu. Copy ke `~/.claude/skills/beans-memory/SKILL.md`; OpenCode dan Claude Code sama-sama membaca folder tersebut.
 
-Kalau ingin skill sebagai satu-satunya jalur, set `MEMORY_TOOLS=off` sebelum OpenCode dijalankan. Hook plugin tetap menangkap prompt dan menyuntik konteks; empat tool plugin tidak didaftarkan.
+Kalau ingin skill sebagai satu-satunya jalur, set `MEMORY_TOOLS=off` sebelum OpenCode dijalankan. Hook plugin tetap menangkap prompt dan menyuntik konteks; tool plugin tidak didaftarkan.
+
+## Hook auto-capture
+
+OpenCode memakai plugin. `beans-memory install` menulis lifecycle hook untuk Claude Code, Codex CLI, dan Gemini CLI:
+
+| Client | File hook | Event |
+|---|---|---|
+| Claude Code | `~/.claude/settings.json` | `SessionStart`, `UserPromptSubmit`, `PostToolUse` |
+| Codex CLI | `~/.codex/hooks.json` | `SessionStart`, `UserPromptSubmit`, `PostToolUse` |
+| Gemini CLI | `~/.gemini/settings.json` | `SessionStart`, `BeforeAgent`, `AfterTool` |
+
+```bash
+beans-memory install --claude --codex --gemini
+```
+
+Setiap hook memanggil `beans-memory hook --client ... --event ...`, yang:
+
+- menyimpan prompt user dengan redaksi yang sama seperti plugin OpenCode;
+- mencatat path dari tool edit/write;
+- menyuntik judul catatan terbaru di awal sesi.
+
+Codex meminta kamu review dan trust hook baru lewat `/hooks`. Installer juga menambahkan folder database beans-memory ke `sandbox_workspace_write.writable_roots` Codex; tanpa itu sandbox memblokir hook saat membuka SQLite. Folder itu juga berisi backup; hapus writable root kalau tidak ingin Codex bisa menulis ke sana. Client desktop tanpa hook prompt, seperti Claude Desktop, bisa memakai tool MCP tapi tidak bisa auto-capture.
+
+## Task ledger (opsional)
+
+Task baru berstatus `passed` kalau command check-nya exit `0`. Ledger tersedia lewat CLI, plugin, dan MCP; `force` dan `rm` hanya di CLI.
+
+```bash
+beans-memory task add "Test lulus" --check "bun test"
+beans-memory task add "Telepon akuntan" --manual
+beans-memory task check
+beans-memory task report
+```
+
+- `check` berjalan di direktori yang dicatat saat task ditambahkan.
+- `task done <id>` menutup task `--manual`. Task ber-check harus di-check ulang atau di-force.
+- `task force <id> --reason "..."` menandai task `forced` dan menyimpan alasannya.
+- `report` exit non-zero selama masih ada task terbuka.
+- Command check berjalan dengan hak user kamu. Exit `0` membuktikan command jalan, bukan pekerjaan benar.
+
+Lima tool task yang sama tersedia lewat plugin dan server MCP: add, list, check, report, dan done manual. `force` dan `rm` tetap hanya di CLI supaya agent tidak bisa melewati verifikasi atau menghapus riwayat.
 
 ## Agent lain
 
 Server MCP bisa dipakai klien apa pun yang mendukung stdio MCP. Semua agent di mesin yang sama berbagi satu database, jadi catatan dari Claude Code terlihat di Codex, Gemini CLI, dan OpenCode.
 
-`beans-memory install --all` menulis config ini otomatis kalau key belum ada atau blok terkelola sudah ada. File siap pakai di `examples/` untuk setup manual; ganti `/ABSOLUTE/PATH/TO/` dengan path sebenarnya.
+`beans-memory install --all` menulis config ini otomatis kalau key belum ada atau blok terkelola sudah ada. Kalau `MEMORY_DB` diset, installer menulis path hasil resolve ke command hook dan config MCP, dan loader OpenCode memakai path itu sebagai fallback saat environment variable tidak ada. Jalankan ulang install setelah path berubah. File siap pakai di `examples/` untuk setup manual; ganti `/ABSOLUTE/PATH/TO/` dengan path sebenarnya.
 
 ### Claude Code
 
@@ -320,19 +373,62 @@ Lokasi default:
 
 Di Windows path yang sama menjadi `%USERPROFILE%\.local\share\beans-memory\memory.db`.
 
-Ubah dengan `MEMORY_DB=/path/ke/memory.db`. Semua project memakai satu file; kolom `project` yang memisahkan. Nama project diambil dari basename working directory, jadi `~/work/api` menjadi project `api`.
+Ubah dengan `MEMORY_DB=/path/ke/memory.db`. Semua project memakai satu file; kolom `project` yang memisahkan. Key project menggabungkan nama folder dengan hash pendek path absolut, jadi `~/work/api` dan `~/personal/api` tetap terpisah.
 
-Backup, dengan OpenCode tertutup:
-
-```bash
-cp ~/.local/share/beans-memory/memory.db ~/backup-memory.db
-```
-
-Atau saat database hidup:
+Kalau repository dipindah, hubungkan key lama ke key baru tanpa menyalin baris:
 
 ```bash
-sqlite3 ~/.local/share/beans-memory/memory.db ".backup '/path/ke/copy.db'"
+beans-memory project link <key-lama> <key-baru>
+beans-memory project list
+beans-memory project unlink <key-lama>
 ```
+
+Paksa satu nama project untuk direktori ini, dipakai bersama oleh CLI, plugin, MCP, dan hook:
+
+```bash
+beans-memory project use <nama>
+beans-memory project reset
+beans-memory project overrides
+```
+
+Alias berlaku untuk pencarian memory, catatan terbaru, context, stats, dan task ledger.
+
+Backup memakai snapshot SQLite yang konsisten, bukan copy file mentah:
+
+```bash
+beans-memory backup
+```
+
+File ditulis di `<db dir>/backups/`, mode `0600`. Tool agent `memory_backup` memakai folder yang sama dan tidak menerima path tujuan.
+
+```bash
+beans-memory backup list
+beans-memory backup prune --keep 5
+beans-memory backup prune --keep 2 --include-pre-import
+```
+
+`prune` menghapus snapshot manual/auto yang lama. Folder `pre-import/` hanya disentuh kalau `--include-pre-import` diberikan.
+
+Import snapshot dengan dry-run dulu:
+
+```bash
+beans-memory import --from /path/ke/backup.db
+beans-memory import --from /path/ke/backup.db --apply
+```
+
+Import adalah merge satu arah. Tidak menghapus atau mengganti baris yang ada. Sebelum apply, dibuat safety backup di `backups/pre-import/`. Prompt dan task opt-in:
+
+```bash
+beans-memory import --from backup.db --with-prompts --with-tasks --apply
+```
+
+Alias project diimpor secara default. Override project berisi path absolut, jadi hanya diimpor dengan `--with-overrides` dan hanya kalau direktorinya masih ada:
+
+```bash
+beans-memory import --from backup.db --with-overrides --apply
+```
+
+Command check task dicetak saat dry-run tapi tidak pernah dijalankan oleh import. Import hanya lewat CLI; bukan tool MCP/plugin. Baca [SECURITY.md](SECURITY.md) sebelum import backup yang tidak tepercaya.
 
 Reset: hentikan OpenCode, hapus file, jalankan lagi. Skema dibuat ulang dalam keadaan kosong.
 
@@ -366,12 +462,17 @@ bun src/migrate-legacy-db.ts --from /lama/memory.db
 
 - Data tetap di mesin ini. Tidak ada panggilan jaringan, tidak ada telemetri.
 - Catatan disimpan apa adanya. Tidak ada redaksi rahasia pada catatan. Jangan simpan token, password, atau isi `.env` ke dalam catatan.
-- Prompt yang ditangkap otomatis diredaksi untuk pola rahasia umum: API key OpenAI/GitHub/AWS/Google, webhook Slack/Discord, dan pola `password=` / `token:`. Redaksi ini tidak lengkap, jadi tetap jangan menempelkan rahasia ke chat.
+- Prompt yang ditangkap otomatis diredaksi untuk pola rahasia umum: API key OpenAI/GitHub/AWS/Google, webhook Slack/Discord, JWT, blok private key, kredensial di URL, header `Authorization`, dan pola `password=` / `token:`. Redaksi ini tidak lengkap, jadi tetap jangan menempelkan rahasia ke chat.
+- Command check pada task ledger berjalan sebagai shell command dengan hak user kamu. Tambahkan hanya command yang kamu sendiri berani jalankan.
+- Backup berisi semua project, prompt, catatan, dan task. File ditulis `0600`, dan `memory_backup` tidak pernah menerima path dari agent.
+- Perlakukan backup yang di-import sebagai input tidak tepercaya. Catatan hasil import bisa masuk context berikutnya, dan task hasil import bisa membawa `check_cmd`. Import hanya lewat CLI, dry-run default, prompt/task opt-in.
 - Database bisa dibaca proses apa pun yang berjalan sebagai user kamu. Perlakukan seperti file catatan, bukan vault.
 - Permission file diset `0600` di macOS dan Linux. Di Windows database mengikuti ACL profil user.
 - Laporkan kerentanan lewat [pelaporan privat GitHub](https://github.com/firasmpratama/beans-memory/security/advisories/new), bukan issue publik. Lihat [SECURITY.md](SECURITY.md) untuk isi laporan.
 
 ## Troubleshooting
+
+Jalankan `beans-memory doctor` lebih dulu. Perintah ini menampilkan path database, versi schema, jumlah project, backup terbaru, dan error hook terakhir. Database lama yang belum punya tabel `prompts`, `sessions`, atau `tasks` tetap bisa dibaca tanpa gagal.
 
 - `memory_stats` tidak muncul setelah restart: cek path `ENTRY` di loader dan jalankan pengecekan `bun -e` di atas. OpenCode mencatat error loader di `~/.local/share/opencode/log/opencode.log`.
 - Plugin diam saja: loader menangkap error import, biasanya karena kode ada di disk yang tidak ter-mount. Mount lalu restart.
@@ -384,7 +485,9 @@ bun src/migrate-legacy-db.ts --from /lama/memory.db
 - Pencarian hanya kata kunci, tanpa embedding.
 - Tidak ada ringkasan otomatis. Catatan hanya ada kalau agent menulisnya.
 - Injeksi konteks hanya index singkat (8 judul), bukan isi lengkap.
-- Identitas project adalah basename working directory. Dua repo berbeda dengan nama folder sama akan berbagi catatan, kecuali kamu set `MEMORY_PROJECT`.
+- Identitas project memakai key direktori (nama folder plus hash pendek path). Catatan lama tanpa sesi diambil alih kalau nama folder itu tidak dipakai direktori lain; folder pertama dengan nama itu yang membuka database akan menerimanya. Kalau namanya dipakai lebih dari satu direktori, catatan tetap memakai key basename lama; `beans-memory projects` menampilkan keduanya, dan `--project <key-lama>` membaca baris lama.
+- Task ledger menyimpan status check, bukan seluruh output command; hanya 4000 karakter terakhir yang disimpan.
+- Check yang lulus membuktikan command exit `0` untuk file saat itu. Bukan bukti pekerjaan benar.
 - Satu pengguna, satu mesin. Tanpa sinkronisasi.
 - SQLite diakses oleh proses plugin dan proses MCP. Mode WAL plus busy timeout 5 detik menangani itu; penulisan konkuren berat bukan target desain.
 
@@ -395,7 +498,7 @@ Setiap push dan pull request menjalankan typecheck dan test di Linux dan Windows
 | Pemeriksaan | Perintah | Cakupan |
 |-------------|----------|---------|
 | Typecheck | `bun run typecheck` | semua file di `src/` |
-| Test | `bun test` | 72 test di 13 file (v0.1.8) |
+| Test | `bun test` | 168 test di 21 file |
 | Matrix platform | GitHub Actions | `ubuntu-latest`, `windows-latest` |
 
 Status: [workflow test](https://github.com/firasmpratama/beans-memory/actions/workflows/test.yml). Jumlahnya bertambah saat ada test baru; jalankan `bun test` untuk angka terkini.
@@ -424,6 +527,17 @@ assets/architecture.svg     diagram arsitektur untuk README
 assets/demo.tape            skrip VHS untuk merekam assets/demo.gif
 assets/demo.gif             demo terminal
 src/db.ts                   skema, FTS5, migrasi
+src/hash.ts                 hash observasi/konten bersama
+src/project.ts              key project berbasis direktori dan migrasi legacy
+src/context.ts              formatter konteks sesi bersama
+src/hooks.ts                handler hook Claude Code, Codex CLI, Gemini CLI
+src/backup.ts               snapshot SQLite dan folder backup privat
+src/import-backup.ts        import dry-run/merge dari snapshot SQLite
+src/projects.ts             hitungan project lintas tabel memory
+src/admin-tools.ts          tool memory_projects dan memory_backup
+src/diagnostics.ts          log error hook dan dukungan doctor
+src/tasks.ts                task ledger: check, task manual, report
+src/task-tools.ts           schema tool task bersama untuk plugin dan MCP
 src/repo.ts                 query: sesi, prompt, observasi, pencarian
 src/plugin.ts               plugin OpenCode: hook dan tool
 src/mcp.ts                  server MCP stdio
@@ -437,7 +551,7 @@ src/import-claude-mem-db.ts import observasi dari claude-mem
 src/import-claude-mem-extras.ts import ringkasan dan prompt
 src/migrate-legacy-db.ts    salin database beans-memory versi lama
 skills/beans-memory/        skill agent untuk CLI
-test/                       bun test: repo, edge, plugin, import, installer, artifact, rehash, time, MCP, CLI, redaksi
+test/                       bun test: repo, edge, project, hooks, task, backup/import, plugin, import, installer, artifact, rehash, time, MCP, CLI, redaksi
 ```
 
 ## Uninstall

@@ -1,7 +1,11 @@
 #!/usr/bin/env bun
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { openDb, resolveDbPath } from "./db";
+import { claimLegacyOrphans, projectKey, resolveProjectForDirectory } from "./project";
+import { ADMIN_TOOL_DEFS, callAdminTool } from "./admin-tools";
+import { callTaskTool, TASK_TOOL_DEFS } from "./task-tools";
+import { killActiveChecks } from "./tasks";
 import { localDate, localStamp } from "./time";
 import {
   addObservation,
@@ -16,8 +20,10 @@ const packageJson = (await Bun.file(join(import.meta.dir, "..", "package.json"))
 };
 const VERSION = packageJson.version ?? "0.0.0";
 
-const db = openDb(resolveDbPath());
-const project = process.env.MEMORY_PROJECT || basename(process.cwd());
+const dbPath = resolveDbPath();
+const db = openDb(dbPath);
+const project = resolveProjectForDirectory(db, process.cwd(), process.env.MEMORY_PROJECT);
+if (project === projectKey(process.cwd())) claimLegacyOrphans(db, process.cwd());
 
 const TOOLS = [
   {
@@ -96,13 +102,21 @@ const TOOLS = [
     },
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
+  ...TASK_TOOL_DEFS,
+  ...ADMIN_TOOL_DEFS,
 ];
 
 function text(value: string): { content: Array<{ type: "text"; text: string }> } {
   return { content: [{ type: "text", text: value }] };
 }
 
-function callTool(name: string, args: any): string {
+async function callTool(name: string, args: any): Promise<string> {
+  const adminResult = callAdminTool(name, args, db, dbPath);
+  if (adminResult !== null) return adminResult;
+
+  const taskResult = await callTaskTool(name, args, db, project, process.cwd());
+  if (taskResult !== null) return taskResult;
+
   if (name === "memory_search") {
     const rows = searchObservations(db, {
       project,
@@ -178,7 +192,7 @@ function fail(id: unknown, code: number, message: string): void {
 }
 
 const rl = createInterface({ input: process.stdin });
-rl.on("line", (line) => {
+rl.on("line", async (line) => {
   const trimmed = line.trim();
   if (!trimmed) return;
 
@@ -229,7 +243,7 @@ rl.on("line", (line) => {
       if (isNotification) return;
       const name = String(params?.name ?? "");
       try {
-        reply(id, text(callTool(name, params?.arguments)));
+        reply(id, text(await callTool(name, params?.arguments)));
       } catch (error) {
         reply(id, {
           content: [
@@ -248,6 +262,7 @@ rl.on("line", (line) => {
 });
 
 function shutdown(): void {
+  killActiveChecks();
   try {
     db.close();
   } catch {

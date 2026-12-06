@@ -109,6 +109,14 @@ describe("MCP stdio server", () => {
       const toolNames = tools.result?.tools?.map((tool) => tool.name);
       expect(toolNames).toContain("memory_note");
       expect(toolNames).toContain("memory_search");
+      expect(toolNames).toContain("memory_task_add");
+      expect(toolNames).toContain("memory_task_list");
+      expect(toolNames).toContain("memory_task_check");
+      expect(toolNames).toContain("memory_task_report");
+      expect(toolNames).toContain("memory_task_done");
+      expect(toolNames).toContain("memory_projects");
+      expect(toolNames).toContain("memory_backup");
+      expect(toolNames).not.toContain("memory_import");
 
       const readOnly = {
         readOnlyHint: true,
@@ -125,6 +133,15 @@ describe("MCP stdio server", () => {
         ...readOnly,
         readOnlyHint: false,
       });
+      expect(
+        tools.result?.tools?.find((tool) => tool.name === "memory_task_check")?.annotations,
+      ).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: true,
+      });
+      expect(
+        tools.result?.tools?.find((tool) => tool.name === "memory_task_list")?.annotations,
+      ).toEqual(readOnly);
 
       child.stdin.write(
         `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`,
@@ -169,6 +186,63 @@ describe("MCP stdio server", () => {
       });
       expect(search.result?.content?.[0]?.text).toContain("MCP durable note");
       expect(search.result?.content?.[0]?.text).toContain("constellation");
+
+      const addedTask = await request(7, "tools/call", {
+        name: "memory_task_add",
+        arguments: {
+          title: "MCP task",
+          check: 'bun -e "process.exit(0)"',
+          cwd: projectRoot,
+        },
+      });
+      const taskText = addedTask.result?.content?.[0]?.text ?? "";
+      expect(taskText).toMatch(/^Task #\d+ ditambahkan\.$/);
+      const taskId = Number(taskText.match(/#(\d+)/)?.[1]);
+      expect(Number.isInteger(taskId)).toBe(true);
+
+      const invalidCheck = await request(11, "tools/call", {
+        name: "memory_task_check",
+        arguments: { ids: ["not-a-number"] },
+      });
+      expect(invalidCheck.result?.isError).toBe(true);
+      expect(invalidCheck.result?.content?.[0]?.text).toContain("angka");
+
+      const invalidType = await request(12, "tools/call", {
+        name: "memory_task_check",
+        arguments: { ids: [true] },
+      });
+      expect(invalidType.result?.isError).toBe(true);
+      expect(invalidType.result?.content?.[0]?.text).toContain("angka");
+
+      const listedTask = await request(8, "tools/call", {
+        name: "memory_task_list",
+        arguments: {},
+      });
+      expect(listedTask.result?.content?.[0]?.text).toContain("MCP task");
+
+      const checkedTask = await request(9, "tools/call", {
+        name: "memory_task_check",
+        arguments: { ids: [taskId] },
+      });
+      expect(checkedTask.result?.content?.[0]?.text).toContain("passed");
+
+      const taskReport = await request(10, "tools/call", {
+        name: "memory_task_report",
+        arguments: {},
+      });
+      expect(taskReport.result?.content?.[0]?.text).toContain("selesai");
+
+      const projects = await request(12, "tools/call", {
+        name: "memory_projects",
+        arguments: {},
+      });
+      expect(projects.result?.content?.[0]?.text).toContain("mcp-e2e");
+
+      const backup = await request(13, "tools/call", {
+        name: "memory_backup",
+        arguments: {},
+      });
+      expect(backup.result?.content?.[0]?.text).toContain("Backup:");
     } finally {
       child.stdin.end();
       const killTimeout = setTimeout(() => child.kill(), 5000);

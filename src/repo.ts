@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
-import { createHash } from "node:crypto";
+import { observationHash } from "./hash";
+import { projectKeys } from "./project";
 import { redactSecrets } from "./redact";
 
 export type ObservationInput = {
@@ -23,15 +24,7 @@ export type ObservationRow = {
   snip?: string;
 };
 
-function hashOf(project: string, title: string, body: string): string {
-  return createHash("sha256")
-    .update(JSON.stringify([project, title, body]))
-    .digest("hex");
-}
-
-export function observationHash(project: string, title: string, body: string): string {
-  return hashOf(project, title.trim().slice(0, 300), (body ?? "").trim().slice(0, 20000));
-}
+export { observationHash };
 
 function json(value: string[] | undefined): string {
   return JSON.stringify(value ?? []);
@@ -143,15 +136,17 @@ export function recentObservations(
 ): ObservationRow[] {
   const requested = typeof limit === "number" && Number.isFinite(limit) ? limit : 8;
   const bounded = Math.min(Math.max(Math.trunc(requested), 1), 200);
+  const keys = projectKeys(db, project);
+  const placeholders = keys.map(() => "?").join(",");
   return db
-    .query<ObservationRow, [string, number]>(
+    .query<ObservationRow, (string | number)[]>(
       `SELECT id, created_at, type, title, files
        FROM observations
-       WHERE project = ? AND source <> 'import_summary'
+       WHERE project IN (${placeholders}) AND source <> 'import_summary'
        ORDER BY created_at_epoch DESC
        LIMIT ?`,
     )
-    .all(project, bounded);
+    .all(...keys, bounded);
 }
 
 function tokensOf(query: string): string[] {
@@ -168,8 +163,10 @@ export function searchObservations(
   if (tokens.length === 0) return recentObservations(db, input.project, limit);
 
   const typeFilter = input.type ? "AND o.type = ?" : "";
+  const keys = projectKeys(db, input.project);
+  const projectFilter = keys.map(() => "?").join(",");
   const run = (match: string): ObservationRow[] => {
-    const params: (string | number)[] = [match, input.project];
+    const params: (string | number)[] = [match, ...keys];
     if (input.type) params.push(input.type);
     params.push(limit);
     try {
@@ -179,7 +176,7 @@ export function searchObservations(
                   snippet(observations_fts, -1, '[', ']', '…', 12) AS snip
            FROM observations_fts
            JOIN observations o ON o.id = observations_fts.rowid
-           WHERE observations_fts MATCH ? AND o.project = ? ${typeFilter}
+           WHERE observations_fts MATCH ? AND o.project IN (${projectFilter}) ${typeFilter}
            ORDER BY bm25(observations_fts, 8.0, 1.0, 4.0)
            LIMIT ?`,
         )
@@ -244,23 +241,43 @@ function safeArray(value: string): string[] {
   }
 }
 
+function tableExists(db: Database, table: string): boolean {
+  return Boolean(
+    db
+      .query<{ name: string }, [string]>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+      )
+      .get(table),
+  );
+}
+
 export function stats(
   db: Database,
   project: string,
 ): { observations: number; prompts: number; sessions: number; lastObservation: string | null } {
-  const observations = db
-    .query<{ n: number }, [string]>("SELECT count(*) AS n FROM observations WHERE project = ?")
-    .get(project)?.n ?? 0;
-  const prompts = db
-    .query<{ n: number }, [string]>("SELECT count(*) AS n FROM prompts WHERE project = ?")
-    .get(project)?.n ?? 0;
-  const sessions = db
-    .query<{ n: number }, [string]>("SELECT count(*) AS n FROM sessions WHERE project = ?")
-    .get(project)?.n ?? 0;
-  const last = db
-    .query<{ created_at: string }, [string]>(
-      "SELECT created_at FROM observations WHERE project = ? ORDER BY created_at_epoch DESC LIMIT 1",
-    )
-    .get(project)?.created_at ?? null;
+  const keys = projectKeys(db, project);
+  const placeholders = keys.map(() => "?").join(",");
+  const count = (table: "observations" | "prompts" | "sessions"): number => {
+    if (!tableExists(db, table)) return 0;
+    return (
+      db
+        .query<{ n: number }, string[]>(
+          `SELECT count(*) AS n FROM ${table} WHERE project IN (${placeholders})`,
+        )
+        .get(...keys)?.n ?? 0
+    );
+  };
+  const observations = count("observations");
+  const prompts = count("prompts");
+  const sessions = count("sessions");
+  const last =
+    tableExists(db, "observations")
+      ? db
+          .query<{ created_at: string }, string[]>(
+            `SELECT created_at FROM observations WHERE project IN (${placeholders})
+             ORDER BY created_at_epoch DESC LIMIT 1`,
+          )
+          .get(...keys)?.created_at ?? null
+      : null;
   return { observations, prompts, sessions, lastObservation: last };
 }

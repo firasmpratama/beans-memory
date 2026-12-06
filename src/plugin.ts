@@ -1,6 +1,9 @@
-import { basename } from "node:path";
 import { localDate, localStamp } from "./time";
+import { formatContext } from "./context";
 import { openDb, resolveDbPath } from "./db";
+import { claimLegacyOrphans, projectKey, resolveProjectForDirectory } from "./project";
+import { ADMIN_TOOL_DEFS, callAdminTool } from "./admin-tools";
+import { callTaskTool, TASK_TOOL_DEFS } from "./task-tools";
 import {
   addObservation,
   addPrompt,
@@ -43,36 +46,18 @@ function collectFiles(input: unknown): string[] {
   return [...new Set(files)];
 }
 
-function formatContext(project: string, rows: ReturnType<typeof recentObservations>): string {
-  if (rows.length === 0) return "";
-  const lines = rows.map((row) => {
-    let files: string[] = [];
-    try {
-      const parsed = JSON.parse(row.files);
-      if (Array.isArray(parsed)) files = parsed.map((file) => basename(String(file))).slice(0, 3);
-    } catch {
-      files = [];
-    }
-    const suffix = files.length > 0 ? ` — ${files.join(", ")}` : "";
-    return `- ${localDate(row.created_at)} [${row.type}] ${row.title}${suffix}`;
-  });
-  return [
-    `<memory project="${project}">`,
-    "Catatan tersimpan dari sesi sebelumnya. Pakai memory_search untuk mencari, memory_get untuk teks lengkap.",
-    ...lines,
-    "</memory>",
-  ].join("\n");
-}
-
 export default {
   id: "memory",
   async setup(ctx: AnyContext) {
     const directory = ctx.location?.directory ?? process.cwd();
-    const project = process.env.MEMORY_PROJECT || basename(directory);
+    const dbPath = resolveDbPath(directory);
 
+    let project = "";
     let db: ReturnType<typeof openDb>;
     try {
-      db = openDb(resolveDbPath(directory));
+      db = openDb(dbPath);
+      project = resolveProjectForDirectory(db, directory, process.env.MEMORY_PROJECT);
+      if (project === projectKey(directory)) claimLegacyOrphans(db, directory);
     } catch (error) {
       console.error("[memory] gagal membuka database:", error);
       return () => {};
@@ -232,6 +217,35 @@ export default {
                 };
               },
             });
+
+            for (const def of TASK_TOOL_DEFS) {
+              editor.add({
+                name: def.name,
+                description: def.description,
+                input: def.inputSchema,
+                execute: async (input: any) => ({
+                  content:
+                    (await callTaskTool(
+                      def.name,
+                      input,
+                      db,
+                      project,
+                      directory,
+                    )) ?? "",
+                }),
+              });
+            }
+
+            for (const def of ADMIN_TOOL_DEFS) {
+              editor.add({
+                name: def.name,
+                description: def.description,
+                input: def.inputSchema,
+                execute: async (input: any) => ({
+                  content: callAdminTool(def.name, input, db, dbPath) ?? "",
+                }),
+              });
+            }
           }),
         null,
       );

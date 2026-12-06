@@ -24,7 +24,7 @@
   English | <a href="README.id.md">Bahasa Indonesia</a>
 </p>
 
-The agent can save notes while it works, search them later, and gets a small index injected at the start of each session.
+The agent can save notes while it works, search them later, and gets a small index injected at the start of each session. It can also keep a small task ledger whose `done` status comes from a check command's exit code. OpenCode captures prompts through its plugin; Claude Code, Codex CLI, and Gemini CLI use lifecycle hooks.
 
 <p align="center">
   <img src="assets/demo.gif" alt="Terminal demo: save a note, search it, then show memory stats" width="820">
@@ -55,13 +55,16 @@ Restart OpenCode after the first install.
 <details>
 <summary>Claude Code, Codex, Gemini CLI, Hermes, or manual targets</summary>
 
-`install` copies the shared skill for OpenCode and Claude Code, and configures MCP for the clients it detects: Codex, Gemini CLI, and Hermes. Pick targets explicitly when needed:
+`install` copies the shared skill for OpenCode, Claude Code, Codex, and Hermes. It configures MCP for the clients it detects: Codex, Gemini CLI, and Hermes. Pick targets explicitly when needed:
 
 ```bash
 beans-memory install --claude --codex --gemini --hermes
 beans-memory install --all
 beans-memory install --dry-run
+beans-memory install --uninstall
 ```
+
+`uninstall` removes managed blocks, hook commands, MCP entries written by the installer, and the managed OpenCode loader. Claude MCP is registered by the printed manual command, so run `claude mcp remove beans_memory` after uninstall. Shared skills and user hooks are left in place.
 
 Existing configs are never replaced blindly. If a target config already defines `beans-memory` without the managed block, the installer leaves it untouched and prints the snippet to add by hand.
 
@@ -76,7 +79,9 @@ To run from source instead, see [Quick start from source](#quick-start-from-sour
 </p>
 
 - **Plugin** captures user prompts, records files touched by edit/write tools, and injects the 8 most recent note titles once per session.
+- **Hooks** do the same for Claude Code, Codex CLI, and Gemini CLI; every hook call fails open so the host agent keeps working.
 - **Tools** let the agent write and search durable notes. Summaries are written by the agent itself, so no extra model call and no background worker.
+- **Task ledger** stores tasks and check exit codes in the same database; CLI plus safe plugin/MCP tools, with `force`/`rm` CLI-only.
 - **MCP** exposes the same store to any MCP client (Claude Desktop, Cursor, scripts).
 - **Search** uses SQLite FTS5: AND first, OR as fallback, ranked with BM25.
 - Everything fails open. If the database or plugin breaks, OpenCode keeps working without memory.
@@ -189,6 +194,13 @@ Tools registered by the plugin:
 | `memory_search` | Full-text search, returns compact rows with ids |
 | `memory_get` | Full bodies by id |
 | `memory_stats` | Counts and last note date |
+| `memory_task_add` | Add a task with a check command or as manual |
+| `memory_task_list` | List tasks and their status |
+| `memory_task_check` | Run pending/failed checks |
+| `memory_task_report` | Done/open summary; do not claim done while open |
+| `memory_task_done` | Close a manual task only |
+| `memory_projects` | List projects with note/prompt/session/task counts |
+| `memory_backup` | Create a private SQLite snapshot; no path argument |
 
 Suggested workflow for the agent: call `memory_note` after a task that produced a decision, bugfix, or non-obvious wiring discovery. Search first with `memory_search`, then fetch only the rows you need with `memory_get`.
 
@@ -218,9 +230,9 @@ For clients that cannot load the plugin:
 ```
 
 - The server speaks JSON-RPC over stdio, one message per line.
-- Tools: `memory_search`, `memory_get`, `memory_note`, `memory_stats`.
+- Tools: `memory_search`, `memory_get`, `memory_note`, `memory_stats`, `memory_projects`, `memory_backup`, and `memory_task_add`, `memory_task_list`, `memory_task_check`, `memory_task_report`, `memory_task_done`.
 - Database selection: `MEMORY_DB`, otherwise `~/.local/share/beans-memory/memory.db`.
-- Project name: `MEMORY_PROJECT`, otherwise the basename of the process working directory.
+- Project name: `MEMORY_PROJECT`, otherwise a stable directory key such as `api#1a2b3c4d`.
 
 Claude Desktop example:
 
@@ -272,13 +284,54 @@ chmod +x ~/.local/bin/beans-memory
 
 The skill in `skills/beans-memory/SKILL.md` teaches the agent when to run those commands. Copy it to `~/.claude/skills/beans-memory/SKILL.md`; OpenCode and Claude Code both read that directory.
 
-When the skill is the only path you want, set `MEMORY_TOOLS=off` before starting OpenCode. Plugin hooks still capture prompts and inject context; the four plugin tools are not registered.
+When the skill is the only path you want, set `MEMORY_TOOLS=off` before starting OpenCode. Plugin hooks still capture prompts and inject context; the plugin tools are not registered.
+
+## Auto-capture hooks
+
+OpenCode uses its plugin. `beans-memory install` writes lifecycle hooks for Claude Code, Codex CLI, and Gemini CLI:
+
+| Client | Hook file | Events |
+|---|---|---|
+| Claude Code | `~/.claude/settings.json` | `SessionStart`, `UserPromptSubmit`, `PostToolUse` |
+| Codex CLI | `~/.codex/hooks.json` | `SessionStart`, `UserPromptSubmit`, `PostToolUse` |
+| Gemini CLI | `~/.gemini/settings.json` | `SessionStart`, `BeforeAgent`, `AfterTool` |
+
+```bash
+beans-memory install --claude --codex --gemini
+```
+
+Each hook calls `beans-memory hook --client ... --event ...`, which:
+
+- stores the user prompt with the same redaction as the OpenCode plugin;
+- records paths from edit/write tools;
+- injects the recent note titles at session start.
+
+Codex requires you to review and trust the new hook in `/hooks`. The installer also adds the beans-memory database folder to Codex's `sandbox_workspace_write.writable_roots`, otherwise the sandbox blocks the hook from opening SQLite. That folder contains backups too; remove the writable root if you do not want Codex to write there. Desktop clients without prompt hooks, such as Claude Desktop, can use the MCP tools but cannot auto-capture prompts.
+
+## Task ledger (optional)
+
+A task becomes `passed` only when its check command exits `0`. The ledger is available through the CLI, plugin, and MCP; `force` and `rm` are CLI-only.
+
+```bash
+beans-memory task add "Tests pass" --check "bun test"
+beans-memory task add "Call the accountant" --manual
+beans-memory task check
+beans-memory task report
+```
+
+- `check` runs in the directory recorded when the task was added.
+- `task done <id>` closes a `--manual` task. A checked task must be rechecked or forced.
+- `task force <id> --reason "..."` marks a task `forced` and keeps the reason visible.
+- `report` exits non-zero while any task is still open.
+- Check commands run with your user privileges. A passing check proves exit `0`, not that the work is correct.
+
+The same five task tools are exposed by the plugin and MCP server: add, list, check, report, and manual done. `force` and `rm` stay CLI-only so an agent cannot bypass verification or delete history.
 
 ## Other agents
 
 The MCP server works with any client that speaks stdio MCP. Every agent on the same machine shares one database, so a note saved from Claude Code is visible in Codex, Gemini CLI, and OpenCode.
 
-`beans-memory install --all` writes these configs automatically when the key is absent or when the managed block exists. The ready-to-copy files in `examples/` are for manual setup; replace `/ABSOLUTE/PATH/TO/` with real paths first.
+`beans-memory install --all` writes these configs automatically when the key is absent or when the managed block exists. If `MEMORY_DB` is set, the installer writes the resolved path into hook commands and MCP config, and the OpenCode loader falls back to that path when the environment variable is absent. Re-run install after changing the path. The ready-to-copy files in `examples/` are for manual setup; replace `/ABSOLUTE/PATH/TO/` with real paths first.
 
 ### Claude Code
 
@@ -320,19 +373,62 @@ Default location:
 
 On Windows the same path resolves to `%USERPROFILE%\.local\share\beans-memory\memory.db`.
 
-Override with `MEMORY_DB=/path/to/memory.db`. All projects share one file; the `project` column separates them. The project name comes from the basename of the working directory, so `~/work/api` is project `api`.
+Override with `MEMORY_DB=/path/to/memory.db`. All projects share one file; the `project` column separates them. The project key combines the folder name with a short hash of its absolute path, so `~/work/api` and `~/personal/api` stay separate.
 
-Backup, with OpenCode closed:
-
-```bash
-cp ~/.local/share/beans-memory/memory.db ~/backup-memory.db
-```
-
-Or online:
+When a repository moves, link the old key to the new one instead of copying rows:
 
 ```bash
-sqlite3 ~/.local/share/beans-memory/memory.db ".backup '/path/to/copy.db'"
+beans-memory project link <old-key> <new-key>
+beans-memory project list
+beans-memory project unlink <old-key>
 ```
+
+Force one project name for the current directory, shared by CLI, plugin, MCP, and hooks:
+
+```bash
+beans-memory project use <name>
+beans-memory project reset
+beans-memory project overrides
+```
+
+Aliases affect memory search, recent notes, context, stats, and the task ledger.
+
+Backup uses a consistent SQLite snapshot, not a raw file copy:
+
+```bash
+beans-memory backup
+```
+
+The file is written under `<db dir>/backups/`, mode `0600`. The agent tool `memory_backup` uses the same folder and never accepts a destination path.
+
+```bash
+beans-memory backup list
+beans-memory backup prune --keep 5
+beans-memory backup prune --keep 2 --include-pre-import
+```
+
+`prune` removes older manual/auto snapshots. `pre-import/` is only touched when `--include-pre-import` is passed.
+
+Import a snapshot with a dry run first:
+
+```bash
+beans-memory import --from /path/to/backup.db
+beans-memory import --from /path/to/backup.db --apply
+```
+
+Import is a one-way merge. It never deletes or replaces current rows. Before applying, it creates a safety backup under `backups/pre-import/`. Prompts and tasks are opt-in:
+
+```bash
+beans-memory import --from backup.db --with-prompts --with-tasks --apply
+```
+
+Project aliases are imported by default. Project overrides contain absolute paths, so they are imported only with `--with-overrides` and only when the directory still exists:
+
+```bash
+beans-memory import --from backup.db --with-overrides --apply
+```
+
+Task check commands are printed during the dry run but never executed by import. Import is CLI-only; it is not an MCP/plugin tool. See [SECURITY.md](SECURITY.md) before importing an untrusted backup.
 
 Reset: stop OpenCode, delete the file, start again. The schema is recreated empty.
 
@@ -366,12 +462,17 @@ bun src/migrate-legacy-db.ts --from /old/memory.db
 
 - Data stays on this machine. No network calls, no telemetry.
 - Notes are stored as written. There is no secret redaction for notes. Do not save tokens, passwords, or `.env` contents into a note.
-- Prompts captured automatically are redacted for common secret patterns: OpenAI/GitHub/AWS/Google API keys, Slack/Discord webhooks, and `password=` / `token:` style assignments. Redaction is best effort, not a guarantee, so still avoid pasting secrets into chat.
+- Prompts captured automatically are redacted for common secret patterns: OpenAI/GitHub/AWS/Google API keys, Slack/Discord webhooks, JWTs, private-key blocks, credentials embedded in URLs, `Authorization` headers, and `password=` / `token:` style assignments. Redaction is best effort, not a guarantee, so still avoid pasting secrets into chat.
+- Task check commands run arbitrary shell commands with your user privileges. Add only commands you would run yourself.
+- A backup contains every project, prompt, note, and task. Files are written `0600`, and `memory_backup` never accepts a path from an agent.
+- Treat an imported backup as untrusted input. Imported notes can enter future context, and imported tasks can carry `check_cmd`. Import is CLI-only, dry-run by default, and prompts/tasks are opt-in.
 - The database is readable by any process running as your user. Treat it like a notes file, not a vault.
 - File permissions are set to `0600` on macOS and Linux. On Windows the database inherits the ACL of the user profile.
 - Report vulnerabilities through [GitHub private vulnerability reporting](https://github.com/firasmpratama/beans-memory/security/advisories/new), not a public issue. See [SECURITY.md](SECURITY.md) for what to include.
 
 ## Troubleshooting
+
+Run `beans-memory doctor` first. It prints the database path, schema version, project counts, latest backup, and recent hook errors. It also reads older databases that lack the `prompts`, `sessions`, or `tasks` tables without failing.
 
 - `memory_stats` is missing after restart: check the `ENTRY` path in the loader and run the `bun -e` check above. OpenCode logs loader errors to `~/.local/share/opencode/log/opencode.log`.
 - Plugin silently does nothing: the loader caught an import error, usually because the code lives on an unmounted drive. Mount it and restart.
@@ -384,7 +485,9 @@ bun src/migrate-legacy-db.ts --from /old/memory.db
 - Keyword search only, no embeddings.
 - No automatic summarization. Notes exist only when the agent writes them.
 - Context injection is a short index (8 titles), not full bodies.
-- Project identity is the working-directory basename. Two unrelated repositories with the same folder name share notes unless you set `MEMORY_PROJECT`.
+- Project identity is a directory key (folder name plus a short path hash). Old notes with no session are claimed when the folder name has no competing directory; the first folder with that name to open the database receives them. If the name was shared, they stay under the old basename key; `beans-memory projects` shows both, and `--project <old-key>` reads the old rows.
+- The task ledger keeps the check status, not the full command output; only the last 4000 characters of output are stored.
+- A passing check proves the command exited `0` for the current files. It does not prove the work is correct.
 - Single user, single machine. No sync.
 - SQLite is accessed by the plugin process and the MCP process. WAL mode plus a 5 second busy timeout handles that; heavy concurrent writes are not a design goal.
 
@@ -395,7 +498,7 @@ Every push and pull request runs typecheck and tests on Linux and Windows.
 | Check | Command | Coverage |
 |-------|---------|----------|
 | Typecheck | `bun run typecheck` | every file in `src/` |
-| Tests | `bun test` | 72 tests across 13 files (v0.1.8) |
+| Tests | `bun test` | 168 tests across 21 files |
 | Platform matrix | GitHub Actions | `ubuntu-latest`, `windows-latest` |
 
 Status: [test workflow](https://github.com/firasmpratama/beans-memory/actions/workflows/test.yml). The count grows with new tests; run `bun test` for the current number.
@@ -424,6 +527,17 @@ assets/architecture.svg     architecture diagram used by the README
 assets/demo.tape            VHS script that records assets/demo.gif
 assets/demo.gif             terminal demo
 src/db.ts                   schema, FTS5, migrations
+src/hash.ts                 shared observation/content hash
+src/project.ts              directory-based project key and legacy migration
+src/context.ts              shared session context formatter
+src/hooks.ts                Claude Code, Codex CLI, Gemini CLI hook handler
+src/backup.ts               SQLite snapshot and private backup directory
+src/import-backup.ts        dry-run/merge import from a SQLite snapshot
+src/projects.ts             project counts across memory tables
+src/admin-tools.ts          memory_projects and memory_backup tools
+src/diagnostics.ts          hook error log and doctor support
+src/tasks.ts                task ledger: checks, manual tasks, report
+src/task-tools.ts           shared task tool schemas for plugin and MCP
 src/repo.ts                 queries: sessions, prompts, observations, search
 src/plugin.ts               OpenCode plugin: hooks and tools
 src/mcp.ts                  MCP stdio server
@@ -437,7 +551,7 @@ src/import-claude-mem-db.ts import observations from claude-mem
 src/import-claude-mem-extras.ts import summaries and prompts
 src/migrate-legacy-db.ts    copy an older beans-memory database
 skills/beans-memory/        agent skill for the CLI
-test/                       bun test: repo, edges, plugin, imports, installer, artifacts, rehash, time, MCP, CLI, redaction
+test/                       bun test: repo, edges, project, hooks, tasks, backup/import, plugin, imports, installer, artifacts, rehash, time, MCP, CLI, redaction
 ```
 
 ## Uninstall
