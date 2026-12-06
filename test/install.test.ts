@@ -516,8 +516,9 @@ const ENTRY = "C:\\tools\\beans-memory\\src\\plugin.ts";`}\n`,
     installWithDb(changed);
     const updated = JSON.parse(readFileSync(config, "utf8")) as Record<string, any>;
     expect(updated.mcpServers["beans-memory"].env.MEMORY_DB).toBe(changed);
-    expect(JSON.stringify(updated.hooks)).toContain(`--event prompt --db '${changed}'`);
-    expect(JSON.stringify(updated.hooks)).not.toContain(custom);
+    expect(JSON.stringify(updated.hooks)).toContain("--event prompt --db");
+    expect(JSON.stringify(updated.hooks)).toContain(JSON.stringify(changed).slice(1, -1));
+    expect(JSON.stringify(updated.hooks)).not.toContain(JSON.stringify(custom).slice(1, -1));
     expect(updated.hooks.BeforeAgent[0].matcher).toBe("custom-matcher");
     expect(JSON.stringify(updated.hooks).match(/hook --client gemini --event prompt/g)).toHaveLength(
       1,
@@ -527,7 +528,7 @@ const ENTRY = "C:\\tools\\beans-memory\\src\\plugin.ts";`}\n`,
     const reset = JSON.parse(readFileSync(config, "utf8")) as Record<string, any>;
     expect(reset.mcpServers["beans-memory"].env?.MEMORY_DB).toBeUndefined();
     expect(JSON.stringify(reset.hooks)).not.toContain("--db");
-    expect(JSON.stringify(reset.hooks)).not.toContain(changed);
+    expect(JSON.stringify(reset.hooks)).not.toContain(JSON.stringify(changed).slice(1, -1));
     expect(reset.hooks.BeforeAgent[0].matcher).toBe("custom-matcher");
     expect(JSON.stringify(reset.hooks).match(/hook --client gemini --event prompt/g)).toHaveLength(1);
   });

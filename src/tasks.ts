@@ -1,5 +1,7 @@
 import type { Database } from "bun:sqlite";
-import { resolve } from "node:path";
+import { closeSync, mkdtempSync, openSync, readSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { projectKeys, resolveProjectAlias } from "./project";
 
 export type TaskStatus = "pending" | "passed" | "failed" | "forced";
@@ -165,50 +167,98 @@ function runCheck(task: Task, timeoutMs: number): Promise<{ status: TaskStatus; 
     process.platform === "win32"
       ? ["cmd.exe", "/d", "/s", "/c", task.checkCmd ?? ""]
       : ["/bin/sh", "-c", task.checkCmd ?? ""];
+  const useFiles = process.platform === "win32";
+  const tempDir = useFiles ? mkdtempSync(join(tmpdir(), "beans-check-")) : null;
+  const stdoutPath = tempDir ? join(tempDir, "stdout.log") : "";
+  const stderrPath = tempDir ? join(tempDir, "stderr.log") : "";
+  let stdoutFd: number | undefined;
+  let stderrFd: number | undefined;
+
+  const closeFiles = () => {
+    if (stdoutFd !== undefined) {
+      try {
+        closeSync(stdoutFd);
+      } catch {
+        // already closed
+      }
+      stdoutFd = undefined;
+    }
+    if (stderrFd !== undefined) {
+      try {
+        closeSync(stderrFd);
+      } catch {
+        // already closed
+      }
+      stderrFd = undefined;
+    }
+  };
+
+  const result = (
+    code: number | null,
+    stdout: string,
+    stderr: string,
+    signal: string | null | undefined,
+  ): { status: TaskStatus; output: string } => {
+    let output = [stdout, stderr].filter((part) => part.trim()).join("\n").trim();
+    if (signal) output += `\n[terminated by signal ${signal}]`;
+    return {
+      status: code === 0 ? "passed" : "failed",
+      output: output.slice(-OUTPUT_LIMIT),
+    };
+  };
 
   return (async () => {
     let active: ActiveCheck | undefined;
     try {
+      if (tempDir) {
+        stdoutFd = openSync(stdoutPath, "w");
+        stderrFd = openSync(stderrPath, "w");
+      }
       const proc = Bun.spawn({
         cmd,
         cwd: task.cwd,
-        stdout: "pipe",
-        stderr: "pipe",
+        stdout: stdoutFd ?? "pipe",
+        stderr: stderrFd ?? "pipe",
         env: process.env,
         timeout: timeoutMs,
         detached: process.platform !== "win32",
       });
       active = proc;
       activeChecks.add(active);
+      const signal = proc.signalCode ? String(proc.signalCode) : undefined;
+      if (tempDir) {
+        const code = await proc.exited;
+        closeFiles();
+        return result(code, readFileTail(stdoutPath), readFileTail(stderrPath), signal);
+      }
+      const stdoutStream = typeof proc.stdout === "object" ? proc.stdout : undefined;
+      const stderrStream = typeof proc.stderr === "object" ? proc.stderr : undefined;
       const readers = Promise.all([
-        readTail(proc.stdout).catch(() => ""),
-        readTail(proc.stderr).catch(() => ""),
+        readTail(stdoutStream).catch(() => ""),
+        readTail(stderrStream).catch(() => ""),
       ]);
       const code = await proc.exited;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const grace = new Promise<[string, string]>((resolve) => {
         timer = setTimeout(() => {
           killTree(proc);
-          void proc.stdout?.cancel().catch(() => {});
-          void proc.stderr?.cancel().catch(() => {});
+          void stdoutStream?.cancel().catch(() => {});
+          void stderrStream?.cancel().catch(() => {});
           proc.unref();
           resolve(["", ""]);
         }, READER_GRACE_MS);
       });
       const [stdout, stderr] = await Promise.race([readers, grace]);
       if (timer) clearTimeout(timer);
-      let output = [stdout, stderr].filter((part) => part.trim()).join("\n").trim();
-      if (proc.signalCode) output += `\n[terminated by signal ${proc.signalCode}]`;
-      return {
-        status: code === 0 ? "passed" : "failed",
-        output: output.slice(-OUTPUT_LIMIT),
-      };
+      return result(code, stdout, stderr, signal);
     } catch (error) {
       return {
         status: "failed",
         output: (error instanceof Error ? error.message : String(error)).slice(-OUTPUT_LIMIT),
       };
     } finally {
+      closeFiles();
+      if (tempDir) rmSync(tempDir, { recursive: true, force: true });
       if (active) activeChecks.delete(active);
     }
   })();
@@ -224,6 +274,24 @@ async function readTail(stream: ReadableStream<Uint8Array> | undefined): Promise
   }
   tail += decoder.decode();
   return tail.slice(-OUTPUT_LIMIT);
+}
+
+function readFileTail(path: string): string {
+  try {
+    const size = statSync(path).size;
+    if (size === 0) return "";
+    const length = Math.min(size, OUTPUT_LIMIT * 4);
+    const fd = openSync(path, "r");
+    try {
+      const buffer = Buffer.alloc(length);
+      const read = readSync(fd, buffer, 0, length, size - length);
+      return buffer.subarray(0, read).toString("utf8").slice(-OUTPUT_LIMIT);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return "";
+  }
 }
 
 export async function checkTask(
