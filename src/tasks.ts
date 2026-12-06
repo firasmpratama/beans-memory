@@ -195,6 +195,7 @@ function runCheck(task: Task, timeoutMs: number): Promise<{ status: TaskStatus; 
 
   return (async () => {
     let active: ActiveCheck | undefined;
+    let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       const proc = Bun.spawn({
         cmd,
@@ -202,15 +203,19 @@ function runCheck(task: Task, timeoutMs: number): Promise<{ status: TaskStatus; 
         stdout: tempDir ? "ignore" : "pipe",
         stderr: tempDir ? "ignore" : "pipe",
         env: process.env,
-        timeout: timeoutMs,
         detached: process.platform !== "win32",
       });
       active = proc;
       activeChecks.add(active);
-      const signal = proc.signalCode ? String(proc.signalCode) : undefined;
+      timeoutTimer = setTimeout(() => killTree(proc), timeoutMs);
       if (tempDir) {
         const code = await proc.exited;
-        return result(code, readFileTail(stdoutPath), readFileTail(stderrPath), signal);
+        return result(
+          code,
+          readFileTail(stdoutPath),
+          readFileTail(stderrPath),
+          proc.signalCode ? String(proc.signalCode) : undefined,
+        );
       }
       const stdoutStream = typeof proc.stdout === "object" ? proc.stdout : undefined;
       const stderrStream = typeof proc.stderr === "object" ? proc.stderr : undefined;
@@ -231,14 +236,22 @@ function runCheck(task: Task, timeoutMs: number): Promise<{ status: TaskStatus; 
       });
       const [stdout, stderr] = await Promise.race([readers, grace]);
       if (timer) clearTimeout(timer);
-      return result(code, stdout, stderr, signal);
+      return result(
+        code,
+        stdout,
+        stderr,
+        proc.signalCode ? String(proc.signalCode) : undefined,
+      );
     } catch (error) {
       return {
         status: "failed",
         output: (error instanceof Error ? error.message : String(error)).slice(-OUTPUT_LIMIT),
       };
     } finally {
-      if (tempDir) rmSync(tempDir, { recursive: true, force: true });
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+      if (tempDir) {
+        rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      }
       if (active) activeChecks.delete(active);
     }
   })();
