@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
 ### Added
 
 - Optional task ledger in the CLI: `task add`, `task check`, `task list`, `task done`, `task force`, `task rm`, and `task report`. A task passes only when its check command exits `0`; forced tasks keep their reason.
