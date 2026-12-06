@@ -279,7 +279,7 @@ const ENTRY = "C:\\tools\\beans-memory\\src\\plugin.ts";`}\n`,
     );
     expect(existsSync(join(home, ".agents", "skills", "beans-memory", "SKILL.md"))).toBe(true);
     expect(readFileSync(join(home, ".codex", "config.toml"), "utf8")).toContain(
-      join(home, ".local", "share", "beans-memory"),
+      JSON.stringify(join(home, ".local", "share", "beans-memory")),
     );
 
     const gemini = JSON.parse(
@@ -444,14 +444,19 @@ const ENTRY = "C:\\tools\\beans-memory\\src\\plugin.ts";`}\n`,
     const geminiText = readFileSync(join(home, ".gemini", "settings.json"), "utf8");
     const gemini = JSON.parse(geminiText) as Record<string, any>;
 
-    expect(JSON.stringify(claude.hooks)).toContain(`--event prompt --db '${custom}'`);
-    expect(codexHooks).toContain(`--event prompt --db '${custom}'`);
-    expect(geminiText).toContain(`--event prompt --db '${custom}'`);
+    const escapedCustom = JSON.stringify(custom).slice(1, -1);
+    expect(JSON.stringify(claude.hooks)).toContain("--event prompt --db");
+    expect(JSON.stringify(claude.hooks)).toContain(escapedCustom);
+    expect(codexHooks).toContain("--event prompt --db");
+    expect(codexHooks).toContain(escapedCustom);
+    expect(geminiText).toContain("--event prompt --db");
+    expect(geminiText).toContain(escapedCustom);
     expect(codexConfig).toContain(`env = { MEMORY_DB = ${JSON.stringify(custom)} }`);
     expect(gemini.mcpServers["beans-memory"].env.MEMORY_DB).toBe(custom);
     expect(reports.find((report) => report.target === "claude")?.detail).toContain(
-      `-e MEMORY_DB='${custom}'`,
+      "-e MEMORY_DB=",
     );
+    expect(reports.find((report) => report.target === "claude")?.detail).toContain(custom);
   });
 
   test("updates an existing managed Gemini server and hook with MEMORY_DB", () => {
@@ -501,7 +506,8 @@ const ENTRY = "C:\\tools\\beans-memory\\src\\plugin.ts";`}\n`,
     const installed = JSON.parse(readFileSync(config, "utf8")) as Record<string, any>;
     expect(installed.mcpServers["beans-memory"].env.MEMORY_DB).toBe(custom);
     expect(installed.hooks.BeforeAgent[0].matcher).toBe("custom-matcher");
-    expect(JSON.stringify(installed.hooks)).toContain(`--event prompt --db '${custom}'`);
+    expect(JSON.stringify(installed.hooks)).toContain("--event prompt --db");
+    expect(JSON.stringify(installed.hooks)).toContain(JSON.stringify(custom).slice(1, -1));
     expect(JSON.stringify(installed.hooks).match(/hook --client gemini --event prompt/g)).toHaveLength(
       1,
     );

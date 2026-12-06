@@ -176,7 +176,7 @@ function runCheck(task: Task, timeoutMs: number): Promise<{ status: TaskStatus; 
         stderr: "pipe",
         env: process.env,
         timeout: timeoutMs,
-        detached: true,
+        detached: process.platform !== "win32",
       });
       active = proc;
       activeChecks.add(active);
