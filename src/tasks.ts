@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { closeSync, mkdtempSync, openSync, readSync, rmSync, statSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { projectKeys, resolveProjectAlias } from "./project";
@@ -167,15 +167,16 @@ function runCheck(task: Task, timeoutMs: number): Promise<{ status: TaskStatus; 
   const tempDir = useFiles ? mkdtempSync(join(tmpdir(), "beans-check-")) : null;
   const stdoutPath = tempDir ? join(tempDir, "stdout.log") : "";
   const stderrPath = tempDir ? join(tempDir, "stderr.log") : "";
+  const runnerPath = tempDir ? join(tempDir, "check.cmd") : "";
+  if (tempDir) {
+    writeFileSync(
+      runnerPath,
+      `@echo off\r\n${task.checkCmd ?? ""} 1> "${stdoutPath}" 2> "${stderrPath}"\r\nexit /b %ERRORLEVEL%\r\n`,
+    );
+  }
   const cmd =
     process.platform === "win32"
-      ? [
-          "cmd.exe",
-          "/d",
-          "/s",
-          "/c",
-          `${task.checkCmd ?? ""} > "${stdoutPath}" 2> "${stderrPath}"`,
-        ]
+      ? ["cmd.exe", "/d", "/s", "/c", runnerPath]
       : ["/bin/sh", "-c", task.checkCmd ?? ""];
 
   const result = (
