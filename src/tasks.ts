@@ -163,35 +163,20 @@ export function killActiveChecks(): void {
 process.once("exit", killActiveChecks);
 
 function runCheck(task: Task, timeoutMs: number): Promise<{ status: TaskStatus; output: string }> {
-  const cmd =
-    process.platform === "win32"
-      ? ["cmd.exe", "/d", "/s", "/c", task.checkCmd ?? ""]
-      : ["/bin/sh", "-c", task.checkCmd ?? ""];
   const useFiles = process.platform === "win32";
   const tempDir = useFiles ? mkdtempSync(join(tmpdir(), "beans-check-")) : null;
   const stdoutPath = tempDir ? join(tempDir, "stdout.log") : "";
   const stderrPath = tempDir ? join(tempDir, "stderr.log") : "";
-  let stdoutFd: number | undefined;
-  let stderrFd: number | undefined;
-
-  const closeFiles = () => {
-    if (stdoutFd !== undefined) {
-      try {
-        closeSync(stdoutFd);
-      } catch {
-        // already closed
-      }
-      stdoutFd = undefined;
-    }
-    if (stderrFd !== undefined) {
-      try {
-        closeSync(stderrFd);
-      } catch {
-        // already closed
-      }
-      stderrFd = undefined;
-    }
-  };
+  const cmd =
+    process.platform === "win32"
+      ? [
+          "cmd.exe",
+          "/d",
+          "/s",
+          "/c",
+          `${task.checkCmd ?? ""} > "${stdoutPath}" 2> "${stderrPath}"`,
+        ]
+      : ["/bin/sh", "-c", task.checkCmd ?? ""];
 
   const result = (
     code: number | null,
@@ -210,15 +195,11 @@ function runCheck(task: Task, timeoutMs: number): Promise<{ status: TaskStatus; 
   return (async () => {
     let active: ActiveCheck | undefined;
     try {
-      if (tempDir) {
-        stdoutFd = openSync(stdoutPath, "w");
-        stderrFd = openSync(stderrPath, "w");
-      }
       const proc = Bun.spawn({
         cmd,
         cwd: task.cwd,
-        stdout: stdoutFd ?? "pipe",
-        stderr: stderrFd ?? "pipe",
+        stdout: tempDir ? "ignore" : "pipe",
+        stderr: tempDir ? "ignore" : "pipe",
         env: process.env,
         timeout: timeoutMs,
         detached: process.platform !== "win32",
@@ -228,7 +209,6 @@ function runCheck(task: Task, timeoutMs: number): Promise<{ status: TaskStatus; 
       const signal = proc.signalCode ? String(proc.signalCode) : undefined;
       if (tempDir) {
         const code = await proc.exited;
-        closeFiles();
         return result(code, readFileTail(stdoutPath), readFileTail(stderrPath), signal);
       }
       const stdoutStream = typeof proc.stdout === "object" ? proc.stdout : undefined;
@@ -257,7 +237,6 @@ function runCheck(task: Task, timeoutMs: number): Promise<{ status: TaskStatus; 
         output: (error instanceof Error ? error.message : String(error)).slice(-OUTPUT_LIMIT),
       };
     } finally {
-      closeFiles();
       if (tempDir) rmSync(tempDir, { recursive: true, force: true });
       if (active) activeChecks.delete(active);
     }
